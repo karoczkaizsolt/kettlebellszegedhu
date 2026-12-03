@@ -1,9 +1,3 @@
-@property --headline-overlay {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
-
 /* Headline texture, first-load veil: until the texture image is decoded, a flat colour (the image's average) covers the
    textured line instead of leaving it invisible. 1 = veil fully opaque, 0 = texture fully visible. It is a registered
    property so the hand-over to the texture is a short cross-fade (see global.css and Hero.astro). */
@@ -52,6 +46,7 @@
   --t-state: 0.9s;
   --ease-state: cubic-bezier(0.4, 0, 0.2, 1);
   --t-lift: 1.1s;
+  --t-headline: 1.6s; /* both headline parts change colour with this one duration (slower and softer than --t-state) */
   --t-scene-fade: 0.7s; /* Spline canvas fade-in once the scene is renderable */
   --ease-lift: cubic-bezier(0.22, 0.61, 0.36, 1);
 
@@ -60,7 +55,6 @@
   --page-bg: var(--black); /* global page background: pure black (design-owner decision) */
   --eyebrow-color: var(--gray); /* also the StrongFirst logo colour */
   --headline-accent: var(--light-gray);
-  --headline-overlay: transparent;
   --texture-fallback-rgb: 109 110 119; /* average of headline-texture-mobile.png */
   --panel-bg: transparent;
   --panel-border: var(--light-gray-20);
@@ -79,7 +73,6 @@
   --page-bg: var(--brown);
   --eyebrow-color: var(--muted-brown);
   --headline-accent: var(--brown);
-  --headline-overlay: rgba(128, 83, 24, 0.3);
   --panel-bg: var(--brown);
   --panel-border: var(--black-20);
   --panel-text: var(--black);

@@ -17,6 +17,7 @@ html {
 
 body {
   margin: 0;
+  min-height: 100vh; /* fallback for browsers without small-viewport units (Chrome < 108) */
   min-height: 100svh;
   font-family: var(--font-mono);
   font-weight: 400;
@@ -89,6 +90,7 @@ a {
 /* ------------------------------------------------------------------ stage */
 .stage {
   position: relative;
+  min-height: max(100vh, 872px); /* fallback: without svh support the declaration below would be dropped */
   min-height: max(100svh, 872px);
   overflow: hidden;
   background: var(--page-bg);
@@ -135,6 +137,35 @@ a {
   .scene canvas {
     transition: none;
   }
+}
+/* Loading indicator (inline Loader6 in SplineScene.astro): centred in the scene, about 40px, fixed pale white, not
+   tied to the page state. Hidden by default; only while the scene is loading it fades in, after --loader-delay
+   (300ms), so a fast load never shows it. When the state leaves `loading` (ready, delayed after the timeout, failed)
+   the rule stops matching and it fades out (no delay) while the canvas fades in. The scene's own background and the
+   page behind stay visible throughout; nothing here affects layout. */
+.scene__loader {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: var(--loader-top, 50%); /* set by SplineScene.astro: midpoint between the logo and the info card */
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  fill: currentColor; /* the original SVG path has no fill: it takes this colour */
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s var(--ease-state);
+}
+/* reduced motion: the same shape, standing still */
+@media (prefers-reduced-motion: reduce) {
+  .scene__loader .spinner_7WDj {
+    animation: none;
+  }
+}
+.scene[data-scene-state='loading'] .scene__loader {
+  opacity: 1;
+  transition-delay: var(--loader-delay, 300ms);
 }
 /* Mouse devices: while the pointer is over the kettlebell's interactive area (the scene's hitbox, which is what
    switches the page to the active state) the cursor is a pointer; it returns to the default when the pointer
@@ -221,20 +252,31 @@ a {
   }
 }
 .hero__line--textured {
+  position: relative;
   margin-bottom: -18px;
   line-height: 34px;
   color: transparent;
-  /* the texture with the active-state overlay (30% #805318, Figma gradient layer) on top; the overlay colour is a
-     registered property, so it fades in and out with the state instead of switching */
-  background-image: linear-gradient(90deg, var(--headline-overlay), var(--headline-overlay)),
-    linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
-    url('../assets/figma/headline-texture-mobile.png');
-  background-size: auto auto, auto auto, cover;
-  background-position: top left, top left, center;
-  background-repeat: repeat, repeat, no-repeat;
+  /* Texture layers (top to bottom): the load-veil, the texture sized to the original box (content-box, so the mapping
+     is exactly the original one), and a second copy of the texture stretched over the enlarged box (padding-box): it is
+     covered by the first one everywhere except the thin strip above, where it supplies the texture's own top rows for
+     the accent. The 30% #805318 active-state tint is NOT a background layer any more: it is the `.hero__tint` copy
+     of the text below, faded with `opacity` (see there). */
+  background-image: linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
+    url('../assets/figma/headline-texture-mobile.png'), url('../assets/figma/headline-texture-mobile.png');
+  background-size: auto auto, cover, 100% 100%;
+  background-position: top left, center, center top;
+  background-repeat: repeat, no-repeat, no-repeat;
+  background-origin: padding-box, content-box, padding-box;
+  /* `background-clip: text` paints only inside the element's box, and the accent of "Ő" rises above the line box
+     (measured on Android WebView, which uses the font's typographic ascent: about 4.1px above the box at 32px, and
+     about 0.1em at the desktop size, 5.5px at 57px). The padding enlarges the painted box upwards by 10px and the equal
+     negative margin keeps the layout identical at every breakpoint. Whole pixels on purpose: em-based values round to
+     fractions of a pixel, which moved the next line by a pixel in a desktop comparison. */
+  padding-top: 10px;
+  margin-top: -10px;
   -webkit-background-clip: text;
   background-clip: text;
-  /* Only the load-time veil fades. The state overlay (`--headline-overlay`) switches without a transition: a registered
+  /* Only the load-time veil fades. The tint is a separate opacity-faded layer (`.hero__tint`) because a registered
      custom property that is transitioned inside a `background-clip: text` fill repaints the clipped text on every
      frame, which made the headline vibrate in Safari while the state changed (confirmed with the hnoov test: with this
      transition off the headline stays still). The eyebrow, accent line and logo colours still fade as before. */
@@ -242,9 +284,31 @@ a {
 }
 
 .hero__line--accent {
+  /* positioned like the textured line (which hosts the absolutely placed tint), so it keeps painting above it where
+     the two lines overlap, exactly as before */
+  position: relative;
   line-height: 48px;
   color: var(--headline-accent);
-  transition: color var(--t-state) var(--ease-state);
+  transition: color var(--t-headline) var(--ease-state);
+}
+
+/* Active-state tint of the textured line: an aria-hidden copy of the same text laid exactly over it, in the Figma tint
+   (30% #805318), faded with `opacity`. It has the same duration, easing and start as the accent line's colour change
+   (`--t-headline`, `--ease-state`, no delay), so "AZ ERŐ EGY KÉPESSÉG" and "SZEREZD MEG!" change together. `opacity`
+   does not repaint the clipped text on every frame, so the Safari vibration that a transitioned gradient colour
+   caused (see the note on the textured line) does not come back. */
+.hero__tint {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: rgb(128 83 24 / 0.3);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity var(--t-headline) var(--ease-state);
+}
+:root[data-state='active'] .hero__tint {
+  opacity: 1;
 }
 
 .logo {
@@ -585,7 +649,9 @@ a {
    VideoTab.astro) removes the rule, so resizing the window across the 960px breakpoint never replays it. */
 @media (max-width: 959.98px) {
   .video-tab {
-    height: 56px;
+    /* env() is 0 unless the browser reports a bottom inset (edge-to-edge Android, notched phones in standalone mode),
+       so the layout is unchanged elsewhere; where it is reported, the tab grows upwards instead of sitting under it. */
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
     padding: 8px 16px;
     align-items: flex-start;
   }
@@ -1053,9 +1119,8 @@ a {
     margin-bottom: calc(var(--h0-tablet) * -0.4583);
     line-height: calc(var(--h0-tablet) * 1.2083);
     --texture-fallback-rgb: 76 77 83; /* average of headline-texture-desktop.png */
-    background-image: linear-gradient(90deg, var(--headline-overlay), var(--headline-overlay)),
-      linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
-      url('../assets/figma/headline-texture-desktop.png');
+    background-image: linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
+      url('../assets/figma/headline-texture-desktop.png'), url('../assets/figma/headline-texture-desktop.png');
   }
   .hero__line--accent {
     line-height: calc(var(--h0-tablet) * 1.2083);
@@ -1110,6 +1175,7 @@ a {
   }
 
   .stage {
+    min-height: max(100vh, 760px);
     min-height: max(100svh, 760px);
   }
 
@@ -1127,9 +1193,8 @@ a {
     margin-bottom: calc(-22px * var(--h0-scale));
     line-height: calc(58px * var(--h0-scale));
     --texture-fallback-rgb: 76 77 83; /* average of headline-texture-desktop.png */
-    background-image: linear-gradient(90deg, var(--headline-overlay), var(--headline-overlay)),
-      linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
-      url('../assets/figma/headline-texture-desktop.png');
+    background-image: linear-gradient(90deg, var(--texture-veil-color), var(--texture-veil-color)),
+      url('../assets/figma/headline-texture-desktop.png'), url('../assets/figma/headline-texture-desktop.png');
   }
   .hero__line--accent {
     line-height: calc(58px * var(--h0-scale));

@@ -59,7 +59,8 @@ Source files live in `assets/`. They are the originals: never edit, overwrite or
 
 | Asset | Status | Notes |
 |---|---|---|
-| `assets/scene-v7-both.splinecode` | Available, **in use** | Seventh export, renderer "Both": same scene as v6 plus fog "Use Background Color" with the background set to the former fog colour `#0a0705` (look unchanged). The scene background is set at runtime per breakpoint (`sceneBackground` in `src/config.ts`), which tints only the distant, upper backdrop through the fog. See `docs/03-interactions.md` (Scene v7-both). Used as is, not modified. |
+| `assets/scene-v8-both.splinecode` | Available, **in use** | Eighth export, renderer "Both". Imported as a hashed build asset in `src/config.ts` (`?url`); used as is, not modified. The v7 files (`scene-v7-both.splinecode`, `scene-v7-both_export2.splinecode`) are kept as rollback: restore by changing the one import in `src/config.ts`. |
+| `assets/scene-v7-both.splinecode` | Kept, not used (rollback) | Seventh export, renderer "Both": same scene as v6 plus fog "Use Background Color" with the background set to the former fog colour `#0a0705` (look unchanged). The scene background is set at runtime per breakpoint (`sceneBackground` in `src/config.ts`), which tints only the distant, upper backdrop through the fog. See `docs/03-interactions.md` (Scene v7-both). Used as is, not modified. |
 | `assets/scene-v6-both.splinecode` | Kept, not used | Sixth export, renderer "Both" (WebGPU + WebGL 2; verified, see `docs/03-interactions.md`). Used as is, not modified. The build imports it as a content-hashed asset (`src/config.ts`, `?url` → `_astro/scene-v6-both.<hash>.splinecode`), so it can be cached for a long time (`public/.htaccess`) and a new scene file gets a new URL automatically; everything said about v4 below (runtime camera pull-back on phones, state mirroring, the WebGPU check and static fallback in the page) applies unchanged. |
 | `assets/scene-v5.splinecode` | Kept, not used | Fifth export, WebGPU-only. |
 | `assets/scene-v4.splinecode` | Kept, not used | Fourth export: smaller kettlebell (about 12% by the neck-highlight spacing), bottom edge in place, lift not higher than before. Previously used; still reports WebGPU-only (see section 8). |
@@ -298,7 +299,7 @@ Text:
 ### Behaviour
 
 Design owner's update (two independent triggers, one show routine):
-- **Automatic:** 4 seconds after the page has loaded (`promoBar.autoDelayMs`), once per page load.
+- **Automatic:** 8 seconds after the page has loaded (`promoBar.autoDelayMs`), once per page load.
 - **Modal-linked:** 60 seconds (`promoBar.afterModalMs`) after the video modal is opened for the **first** time. Later openings do not restart the timer and closing the modal does not cancel it.
 - Both triggers call the same routine: a trigger that fires while the bar is showing (or still animating out) is ignored, so there is never a second bar or a second animation; a trigger that fires after the bar has gone shows it again. The bar stays visible for 6 seconds (slide-down + fade-in, then fade-out + slide-up). No `sessionStorage`.
 - If the modal is open at that moment the bar appears **above the modal and its backdrop**: the bar is a `popover="manual"` element (top layer; a native `<dialog>` is in the top layer too, so z-index alone cannot do this). It keeps `pointer-events: none`, so it never blocks closing the modal or the video controls.

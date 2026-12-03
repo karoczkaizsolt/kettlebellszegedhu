@@ -1,5 +1,5 @@
 ---
-import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAGE_STATE_ATTRIBUTE, PAGE_STATES } from '../config';
+import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, sceneLoad, PAGE_STATE_ATTRIBUTE, PAGE_STATES } from '../config';
 ---
 
 <!-- The Spline scene owns the kettlebell animation, colour change and hover/tap logic.
@@ -15,6 +15,8 @@ import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAG
   data-camera-name={sceneMobile.cameraName}
   data-bg-desktop={sceneBackground.desktop}
   data-bg-mobile={sceneBackground.mobile}
+  data-load-timeout={sceneLoad.timeoutMs}
+  style={`--loader-delay: ${sceneLoad.spinnerDelayMs}ms`}
   data-state-variable={sceneState.variableName}
   data-state-poll={sceneState.pollMs}
   data-state-attribute={PAGE_STATE_ATTRIBUTE}
@@ -23,21 +25,16 @@ import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAG
   aria-hidden="true"
 >
   <canvas data-scene-canvas></canvas>
+  <!-- Loading indicator: "dot-revolve" from n3r4zzurr0/svg-spinners (MIT licence), the original SVG unchanged apart from
+       the class/aria attributes on the root (copy in assets/dot-revolve.svg), inline so it needs no request.
+       Decorative, white (the ring is the original 25% opacity); shown by CSS only while data-scene-state="loading"
+       and only after --loader-delay. -->
+  <svg class="scene__loader" data-scene-loader width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><style>.spinner_7WDj{transform-origin:center;animation:spinner_PBVY .75s linear infinite}@keyframes spinner_PBVY{100%{transform:rotate(360deg)}}</style><path d="M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z" opacity=".25"/><circle class="spinner_7WDj" cx="12" cy="2.5" r="1.5"/></svg>
 </div>
 
 <script>
   const host = document.querySelector<HTMLElement>('[data-scene]');
   const canvas = document.querySelector<HTMLCanvasElement>('[data-scene-canvas]');
-
-  // The scene was exported for WebGPU only: browsers without a WebGPU adapter cannot render it.
-  async function hasWebGPU(): Promise<boolean> {
-    try {
-      const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-      return !!gpu && !!(await gpu.requestAdapter());
-    } catch {
-      return false;
-    }
-  }
 
   // Phones: show the composition smaller by pulling the scene camera back along its viewing direction (runtime
   // only, the scene file is untouched). The canvas keeps its full size, so no backdrop edge appears.
@@ -100,6 +97,31 @@ import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAG
 
   const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+  // Loader position: vertically centred in the free space between the StrongFirst logo and the info card, horizontally
+  // centred. Measured from the layout (offsetTop ignores transforms, so the card's entrance/lift never shifts it) and
+  // re-measured on every size change. Written to `--loader-top`; without JS the CSS falls back to the stage centre.
+  function placeLoader() {
+    if (!host) return;
+    const logo = document.querySelector<HTMLElement>('.logo');
+    const card = document.querySelector<HTMLElement>('.banner');
+    const hero = logo?.offsetParent as HTMLElement | null;
+    if (!logo || !card || !hero) return;
+    const top = hero.offsetTop + logo.offsetTop + logo.offsetHeight;
+    const bottom = card.offsetTop;
+    if (bottom > top) host.style.setProperty('--loader-top', `${Math.round((top + bottom) / 2)}px`);
+  }
+  placeLoader();
+  // Anything that moves the logo or the card (viewport, font swap, text wrap) changes one of these boxes.
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(placeLoader);
+    for (const el of [host?.parentElement, document.querySelector('.hero'), document.querySelector('.banner')]) {
+      if (el) observer.observe(el);
+    }
+  }
+  window.addEventListener('resize', placeLoader);
+  window.addEventListener('load', placeLoader);
+  document.fonts?.ready.then(placeLoader);
+
   // Scene background (the scene's own, opaque background; since scene v7 its fog follows this colour, so only the
   // distant, upper part of the stage changes). Desktop keeps the exported colour; phones get `sceneBackground.mobile`.
   // Re-applied when the viewport crosses the phone breakpoint. Public runtime API, nothing in the scene file changes.
@@ -138,27 +160,55 @@ import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAG
     }
   };
 
+  // Resolves with the scene's first `rendered` event (the runtime dispatches it on the canvas after each rendered
+  // frame), or after `fallbackMs` so a frame that is never reported cannot keep the loader up forever.
+  const firstRendered = (target: HTMLCanvasElement, fallbackMs = 2000) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        target.removeEventListener('rendered', done);
+        resolve();
+      };
+      target.addEventListener('rendered', done, { once: true });
+      setTimeout(done, fallbackMs);
+    });
+
+  // Rendering is suspended while the video modal covers the scene, so the GPU is free for the video. Uses the runtime's
+  // documented public API: `stop()` ("stop/pause all rendering, controls and events") and `play()`; nothing is
+  // disposed or reloaded, the scene and its variables (e.g. `kettlebellLifted`) stay as they were, and the canvas
+  // keeps showing its last frame, so there is no flash. Resumed as soon as the modal starts closing (slide-out),
+  // i.e. when the scene becomes visible again.
+  let sceneApp: { stop(): void; play(): void } | null = null;
+  let modalOpen = false;
+  const syncRendering = () => {
+    if (!sceneApp) return;
+    if (modalOpen) sceneApp.stop();
+    else sceneApp.play();
+  };
+  document.addEventListener('vt:modal-open', () => {
+    modalOpen = true;
+    syncRendering();
+  });
+  document.addEventListener('vt:modal-closing', () => {
+    modalOpen = false;
+    syncRendering();
+  });
+
   async function loadScene() {
     if (!host || !canvas) return;
     mark('spline:start');
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-    if (!gpu) {
-      // Fallback: the page stays fully usable without the 3D scene (the runtime is not even downloaded).
-      host.dataset.sceneState = 'unsupported';
-      return;
-    }
     host.dataset.sceneState = 'loading';
+    // After the timeout the spinner goes away and the static page stays. The load is NOT cancelled and NOT retried:
+    // if it still succeeds later, the scene is shown with the normal fade-in. A real error still ends in 'failed'.
+    const timeout = window.setTimeout(() => {
+      if (host.dataset.sceneState === 'loading') host.dataset.sceneState = 'delayed';
+    }, Number(host.dataset.loadTimeout));
     const sceneUrl = host.dataset.sceneUrl as string;
     try {
-      // The runtime download starts together with the adapter check instead of after it: the first adapter request
-      // takes several hundred milliseconds (GPU process start-up) and used to delay the whole download.
+      // The scene is exported with renderer "Both": the runtime uses WebGPU when it can initialise it and otherwise
+      // falls back to WebGL 2 by itself (Android Chrome without a usable WebGPU adapter, e.g. emulators, older
+      // devices). So there is no WebGPU gate here; if neither renderer works, `app.load()` throws and the catch
+      // below switches to the static fallback (`data-scene-state='failed'`).
       const runtimeModule = import('@splinetool/runtime');
-      runtimeModule.catch(() => {}); // reported below; avoids an unhandled-rejection report if the check fails first
-      if (!(await hasWebGPU())) {
-        host.dataset.sceneState = 'unsupported';
-        return;
-      }
-      mark('spline:gpu-checked');
       // The scene file is requested from the document head (<link rel="preload" as="fetch">, see Base.astro), so it
       // downloads in parallel with the runtime; `app.load()` below is then answered from that request. (`load()` also
       // starts the renderer chunk in parallel with the scene fetch, which `start(buffer)` does not.)
@@ -169,14 +219,22 @@ import { splineSceneUrl, wasmPath, sceneMobile, sceneBackground, sceneState, PAG
       const app = new Application(canvas, { wasmPath: host.dataset.wasmPath });
       await app.load(sceneUrl);
       mark('spline:scene-loaded');
+      // From here the first `rendered` event is awaited (listener set right after load, the first frame follows).
+      const rendered = firstRendered(canvas);
       applyMobileComposition(app);
       applySceneBackground(app);
       mirrorSceneState(app);
-      // Fade the canvas in only once the scene has really been drawn (not merely parsed).
+      // Show the scene (and remove the loader) only once it has really been drawn: loaded, first frame rendered and
+      // two more animation frames, not merely parsed.
+      await rendered;
       await nextFrame().then(nextFrame);
+      window.clearTimeout(timeout);
       host.dataset.sceneState = 'ready';
       mark('spline:ready');
+      sceneApp = app;
+      syncRendering(); // the modal may have been opened while the scene was still loading
     } catch (error) {
+      window.clearTimeout(timeout);
       host.dataset.sceneState = 'failed';
       console.warn('Spline scene could not be loaded', error);
     }

@@ -42,7 +42,7 @@ export const PAGE_STATES = { default: 'default', active: 'active' } as const;
  */
 export const promoBar = {
   /** Delay after the page has loaded before the automatic show. */
-  autoDelayMs: 4000,
+  autoDelayMs: 8000,
   /** Delay between the first opening of the video modal and the modal-triggered show. */
   afterModalMs: 60000,
   /** How long the bar stays visible. */
@@ -63,11 +63,11 @@ export const videoModal = {
 } as const;
 
 /**
- * The scene file is imported as a build asset (`?url`): the build emits it as `_astro/scene-v7-both_export2.<hash>.splinecode`
+ * The scene file is imported as a build asset (`?url`): the build emits it as `_astro/scene-v8-both.<hash>.splinecode`
  * with a content hash and the base path. The hash is generated, never typed: a new scene file gets a new URL
  * automatically, so the file can be cached for a long time without ever serving a stale scene.
  */
-import sceneAssetUrl from '../assets/scene-v7-both_export2.splinecode?url';
+import sceneAssetUrl from '../assets/scene-v8-both.splinecode?url';
 export const splineSceneUrl: string = sceneAssetUrl;
 
 /**
@@ -85,6 +85,16 @@ export const wasmPath = withBase('/wasm');
 export const sceneState = {
   variableName: 'kettlebellLifted',
   pollMs: 80,
+} as const;
+
+/**
+ * Loading indicator of the scene. `spinnerDelayMs`: the spinner only appears if the scene is still not ready after this
+ * time (a fast load never shows it). `timeoutMs`: after this time the spinner disappears and the static page stays;
+ * the load itself is not cancelled and not retried, a late success fades the scene in (see SplineScene.astro).
+ */
+export const sceneLoad = {
+  spinnerDelayMs: 300,
+  timeoutMs: 30000,
 } as const;
 
 /**

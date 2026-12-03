@@ -233,6 +233,7 @@ const posterImage = await getImage({ src: poster, format: 'webp', width: 1024, q
     window.clearTimeout(captionTimer);
     // Stop the video at once; the animation must not keep it playing.
     player?.pause();
+    document.dispatchEvent(new CustomEvent('vt:modal-closing')); // the scene resumes rendering as it becomes visible
     dialog.classList.add('is-closing');
     let done = false;
     const finish = () => {
@@ -269,6 +270,7 @@ const posterImage = await getImage({ src: poster, format: 'webp', width: 1024, q
       player.hasStarted(false); // poster and big play button again
     }
     started = false;
+    document.dispatchEvent(new CustomEvent('vt:modal-closing')); // safety: also resumes if the close came without close()
     document.documentElement.classList.remove('is-modal-open');
     opener?.focus();
     opener = null;
